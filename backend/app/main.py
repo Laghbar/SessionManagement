@@ -260,15 +260,62 @@ def me(user: dict = Depends(current_user)):
 
 @app.get("/api/admin/sessions")
 def admin_sessions(user: dict = Depends(allow_roles("admin"))):
+    """List active sessions from Redis; MongoDB supplies user/session display metadata."""
     output = []
-    for item in sessions_collection.find({"revoked": False}).sort("created_at", -1).limit(500):
-        ttl = redis_client.ttl(session_key(item["token_hash"]))
-        if ttl > 0:
+    try:
+        # Redis is the source of truth for active sessions. Values are JSON strings,
+        # not hashes, as written by issue_session().
+        for key in redis_client.scan_iter(match="session:*", count=100):
+            stored = redis_client.get(key)
+            if not stored:
+                continue
+
+            try:
+                session_data = json.loads(stored)
+            except (TypeError, ValueError):
+                # Ignore unrelated or malformed keys sharing the session: prefix.
+                continue
+
+            session_id = session_data.get("session_id")
+            user_id = session_data.get("user_id")
+            role = session_data.get("role")
+            ttl = redis_client.ttl(key)
+
+            # A positive TTL confirms that Redis still considers this session active.
+            if not session_id or not user_id or ttl <= 0:
+                continue
+
+            session_record = sessions_collection.find_one({"session_id": session_id})
+            try:
+                account = users_collection.find_one({"_id": ObjectId(user_id)})
+            except (InvalidId, TypeError):
+                account = None
+
             output.append({
-                "session_id": item["session_id"], "user_id": item["user_id"],
-                "user_name": item["user_name"], "user_email": item["user_email"],
-                "role": item["role"], "created_at": item["created_at"].isoformat(), "ttl": ttl,
+                "session_id": session_id,
+                "user_id": user_id,
+                "user_name": (
+                    account.get("name") if account
+                    else session_record.get("user_name", "Unknown") if session_record
+                    else "Unknown"
+                ),
+                "user_email": (
+                    account.get("email") if account
+                    else session_record.get("user_email", "Unknown") if session_record
+                    else "Unknown"
+                ),
+                "role": role or (account.get("role") if account else None),
+                "created_at": (
+                    session_record["created_at"].isoformat()
+                    if session_record and session_record.get("created_at")
+                    else None
+                ),
+                "ttl": ttl,
             })
+    except redis.RedisError as exc:
+        raise HTTPException(status_code=503, detail="Could not retrieve active sessions from Redis.") from exc
+
+    output.sort(key=lambda item: item["created_at"] or "", reverse=True)
     return {"sessions": output, "count": len(output)}
 
 

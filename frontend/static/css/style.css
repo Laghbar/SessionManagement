@@ -12,3 +12,9 @@ body { background: #f4f6fb; min-height: 100vh; color: #182230; }
 .announcement-item:last-child { border-bottom: 0; padding-bottom: 0; }
 .announcement-content { white-space: pre-wrap; overflow-wrap: anywhere; color: #344054; }
 @media (max-width: 575px) { .auth-wrap { padding-top: .5rem; } .card-body { padding: 1.25rem !important; } .audience-select { max-width: 100%; } }
+
+.admin-nav { padding: .35rem; background: #e9eef6; border-radius: 14px; }
+.admin-nav .nav-link { color: #344054; font-weight: 600; }
+.admin-nav .nav-link.active { background: #172b4d; color: #fff; }
+#adminLogsPanel .table td { vertical-align: middle; }
+#logsTable td { max-width: 280px; overflow-wrap: anywhere; }

@@ -1,171 +1,261 @@
 const API = "/api";
-
-const alertArea = document.getElementById("alertArea");
-const sessionsTable = document.getElementById("sessionsTable");
-const sessionCount = document.getElementById("sessionCount");
-const connectionStatus = document.getElementById("connectionStatus");
+const $ = (id) => document.getElementById(id);
+let currentUser = null;
 
 function showAlert(message, type = "info") {
-  alertArea.innerHTML = "";
-  const alert = document.createElement("div");
-  alert.className = `alert alert-${type} alert-dismissible fade show`;
-  alert.setAttribute("role", "alert");
-  alert.textContent = message;
+  const area = $("alertArea");
+  area.replaceChildren();
+  const box = document.createElement("div");
+  box.className = `alert alert-${type} alert-dismissible fade show`;
+  box.setAttribute("role", "alert");
+  box.textContent = message;
   const close = document.createElement("button");
   close.type = "button";
   close.className = "btn-close";
   close.setAttribute("data-bs-dismiss", "alert");
   close.setAttribute("aria-label", "Close");
-  alert.appendChild(close);
-  alertArea.appendChild(alert);
+  close.addEventListener("click", () => box.remove());
+  box.appendChild(close);
+  area.appendChild(box);
 }
 
 async function request(path, options = {}) {
   const response = await fetch(`${API}${path}`, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+    credentials: "same-origin",
     ...options,
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data.detail || "The request failed.");
-  }
+  if (!response.ok) throw new Error(data.detail || data.message || "Request failed.");
   return data;
 }
 
-async function checkHealth() {
-  try {
-    await request("/health");
-    connectionStatus.textContent = "Redis connected";
-    connectionStatus.className = "badge text-bg-success";
-  } catch {
-    connectionStatus.textContent = "Redis unavailable";
-    connectionStatus.className = "badge text-bg-danger";
+function setAuthTab(tab) {
+  const login = tab === "login";
+  $("loginForm").classList.toggle("d-none", !login);
+  $("registerForm").classList.toggle("d-none", login);
+  $("loginTab").classList.toggle("active", login);
+  $("registerTab").classList.toggle("active", !login);
+}
+
+function showDashboard(user) {
+  currentUser = user;
+  $("authView").classList.add("d-none");
+  $("dashboardView").classList.remove("d-none");
+  $("logoutBtn").classList.remove("d-none");
+  $("currentUserLabel").textContent = user.name;
+  $("roleBadge").textContent = user.role;
+  $("dashboardTitle").textContent = `Hello, ${user.name}`;
+  $("dashboardSubtitle").textContent = user.role === "admin"
+    ? "Manage accounts, active sessions and university announcements."
+    : user.role === "scolarite"
+      ? "Publish official information and keep students informed."
+      : "Your space for university news and announcements.";
+
+  const admin = user.role === "admin";
+  const publisher = admin || user.role === "scolarite";
+  $("adminSessionsPanel").classList.toggle("d-none", !admin);
+  $("adminUsersPanel").classList.toggle("d-none", !admin);
+  $("announcementComposer").classList.toggle("d-none", !publisher);
+  loadAnnouncements();
+  if (admin) {
+    loadSessions();
+    loadUsers();
   }
 }
 
-function makeCell(text, className = "") {
-  const cell = document.createElement("td");
-  cell.textContent = text;
-  if (className) cell.className = className;
-  return cell;
+function showLogin() {
+  currentUser = null;
+  $("authView").classList.remove("d-none");
+  $("dashboardView").classList.add("d-none");
+  $("logoutBtn").classList.add("d-none");
+  $("currentUserLabel").textContent = "";
+}
+
+function makeCell(value, className = "") {
+  const td = document.createElement("td");
+  td.textContent = value;
+  if (className) td.className = className;
+  return td;
 }
 
 async function loadSessions() {
-  sessionsTable.replaceChildren();
+  const body = $("sessionsTable");
+  body.replaceChildren();
   try {
-    const data = await request("/sessions");
-    if (data.sessions.length === 0) {
-      sessionsTable.appendChild(makeCell("No active sessions yet.", "text-center text-secondary py-4"));
-      sessionsTable.firstChild.colSpan = 4;
-    } else {
-      data.sessions.forEach((session) => {
-        const row = document.createElement("tr");
-        row.appendChild(makeCell(session.user_id || "—"));
-        const idCell = makeCell(session.session_id || "");
-        idCell.className = "font-monospace small session-id";
-        idCell.title = session.session_id || "";
-        row.appendChild(idCell);
-        row.appendChild(makeCell(session.ttl >= 0 ? `${session.ttl}s` : "No expiry"));
-
-        const actions = document.createElement("td");
-        actions.className = "text-nowrap";
-
-        const checkButton = document.createElement("button");
-        checkButton.className = "btn btn-sm btn-outline-primary me-1";
-        checkButton.textContent = "Check";
-        checkButton.addEventListener("click", () => checkSession(session.session_id));
-
-        const refreshButton = document.createElement("button");
-        refreshButton.className = "btn btn-sm btn-outline-success me-1";
-        refreshButton.textContent = "Extend";
-        refreshButton.addEventListener("click", () => refreshSession(session.session_id));
-
-        const deleteButton = document.createElement("button");
-        deleteButton.className = "btn btn-sm btn-outline-danger";
-        deleteButton.textContent = "Delete";
-        deleteButton.addEventListener("click", () => deleteSession(session.session_id));
-
-        actions.append(checkButton, refreshButton, deleteButton);
-        row.appendChild(actions);
-        sessionsTable.appendChild(row);
-      });
+    const data = await request("/admin/sessions");
+    if (!data.sessions.length) {
+      const row = document.createElement("tr");
+      const cell = makeCell("No active sessions.", "text-center text-secondary py-4");
+      cell.colSpan = 7; row.appendChild(cell); body.appendChild(row);
     }
-    sessionCount.textContent = `${data.count} active session(s)`;
-  } catch (error) {
-    sessionsTable.appendChild(makeCell(error.message, "text-danger text-center py-4"));
-    sessionsTable.firstChild.colSpan = 4;
-    sessionCount.textContent = "Unable to load sessions";
-  }
-}
-
-async function checkSession(sessionId) {
-  try {
-    const data = await request(`/sessions/${encodeURIComponent(sessionId)}`);
-    const result = document.getElementById("checkResult");
-    result.classList.remove("d-none");
-    result.textContent = JSON.stringify(data, null, 2);
-    document.getElementById("sessionIdCheck").value = sessionId;
-  } catch (error) {
-    showAlert(error.message, "danger");
-  }
-}
-
-async function refreshSession(sessionId) {
-  const value = window.prompt("New expiration in seconds (5–86400):", "300");
-  if (value === null) return;
-  const ttl = Number(value);
-  if (!Number.isInteger(ttl) || ttl < 5 || ttl > 86400) {
-    showAlert("Enter a whole number between 5 and 86400.", "warning");
-    return;
-  }
-  try {
-    await request(`/sessions/${encodeURIComponent(sessionId)}/refresh`, {
-      method: "POST",
-      body: JSON.stringify({ ttl_seconds: ttl }),
+    data.sessions.forEach((session) => {
+      const row = document.createElement("tr");
+      row.append(makeCell(session.user_name), makeCell(session.user_email), makeCell(session.role));
+      row.appendChild(makeCell(session.session_id.slice(0, 12) + "…", "font-monospace small"));
+      row.appendChild(makeCell(new Date(session.created_at).toLocaleString()));
+      row.appendChild(makeCell(session.ttl > 0 ? `${Math.floor(session.ttl / 60)}m ${session.ttl % 60}s` : "Expired"));
+      const action = document.createElement("td");
+      const button = document.createElement("button");
+      button.className = "btn btn-sm btn-outline-danger";
+      button.textContent = "Revoke";
+      button.addEventListener("click", () => revokeSession(session.session_id));
+      action.appendChild(button); row.appendChild(action); body.appendChild(row);
     });
-    showAlert("Session expiration extended.", "success");
-    await loadSessions();
-  } catch (error) {
-    showAlert(error.message, "danger");
-  }
+    $("sessionsCount").textContent = `${data.count} active session(s)`;
+  } catch (error) { body.appendChild(makeCell(error.message, "text-danger")); }
 }
 
-async function deleteSession(sessionId) {
-  if (!window.confirm("Delete this session?")) return;
+async function revokeSession(id) {
+  if (!confirm("Revoke this session? The user will be logged out.")) return;
   try {
-    await request(`/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
-    showAlert("Session deleted.", "success");
-    await loadSessions();
-  } catch (error) {
-    showAlert(error.message, "danger");
-  }
+    await request(`/admin/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+    showAlert("Session revoked successfully.", "success");
+    loadSessions();
+  } catch (error) { showAlert(error.message, "danger"); }
 }
 
-document.getElementById("createSessionForm").addEventListener("submit", async (event) => {
+async function loadUsers() {
+  const body = $("usersTable"); body.replaceChildren();
+  try {
+    const data = await request("/admin/users");
+    data.users.forEach((user) => {
+      const row = document.createElement("tr");
+      row.append(makeCell(user.name), makeCell(user.email), makeCell(user.role));
+      const roleCell = document.createElement("td");
+      const select = document.createElement("select");
+      select.className = "form-select form-select-sm";
+      ["student", "scolarite", "admin"].forEach((role) => {
+        const option = document.createElement("option");
+        option.value = role; option.textContent = role; option.selected = role === user.role;
+        select.appendChild(option);
+      });
+      select.addEventListener("change", async () => {
+        try {
+          await request(`/admin/users/${encodeURIComponent(user.id)}/role`, {
+            method: "PATCH", body: JSON.stringify({ role: select.value }),
+          });
+          showAlert("Role updated. The account must log in again.", "success");
+          loadUsers(); loadSessions();
+        } catch (error) { showAlert(error.message, "danger"); loadUsers(); }
+      });
+      roleCell.appendChild(select); row.appendChild(roleCell);
+
+      const statusCell = document.createElement("td");
+      const disable = document.createElement("button");
+      disable.className = "btn btn-sm btn-outline-warning";
+      disable.textContent = "Disable account";
+      disable.addEventListener("click", async () => {
+        if (!confirm(`Disable ${user.email}?`)) return;
+        try {
+          await request(`/admin/users/${encodeURIComponent(user.id)}/status?disabled=true`, { method: "PATCH" });
+          showAlert("Account disabled.", "success"); loadUsers(); loadSessions();
+        } catch (error) { showAlert(error.message, "danger"); }
+      });
+      statusCell.appendChild(disable); row.appendChild(statusCell); body.appendChild(row);
+    });
+  } catch (error) { body.appendChild(makeCell(error.message, "text-danger")); }
+}
+
+async function loadAnnouncements() {
+  const list = $("announcementsList"); list.replaceChildren();
+  try {
+    const data = await request("/announcements");
+    if (!data.announcements.length) {
+      const empty = document.createElement("p"); empty.className = "text-secondary mb-0";
+      empty.textContent = "No announcements have been published yet."; list.appendChild(empty); return;
+    }
+    data.announcements.forEach((item) => {
+      const article = document.createElement("article"); article.className = "announcement-item";
+      const heading = document.createElement("div"); heading.className = "d-flex flex-wrap justify-content-between gap-2";
+      const title = document.createElement("h3"); title.className = "h6 fw-bold mb-1"; title.textContent = item.title;
+      const date = document.createElement("span"); date.className = "small text-secondary"; date.textContent = new Date(item.created_at).toLocaleString();
+      heading.append(title, date);
+      const content = document.createElement("p"); content.className = "announcement-content mb-2"; content.textContent = item.content;
+      const meta = document.createElement("div"); meta.className = "small text-secondary"; meta.textContent = `Published by ${item.author} · ${item.audience === "all" ? "All users" : "Students"}`;
+      article.append(heading, content, meta);
+      if (currentUser && ["admin", "scolarite"].includes(currentUser.role)) {
+        const actions = document.createElement("div"); actions.className = "mt-3";
+        const del = document.createElement("button"); del.className = "btn btn-sm btn-outline-danger";
+        del.textContent = "Delete"; del.addEventListener("click", async () => {
+          if (!confirm("Delete this announcement?")) return;
+          try { await request(`/announcements/${encodeURIComponent(item.id)}`, { method: "DELETE" }); loadAnnouncements(); }
+          catch (error) { showAlert(error.message, "danger"); }
+        });
+        actions.appendChild(del); article.appendChild(actions);
+      }
+      list.appendChild(article);
+    });
+  } catch (error) { const p = document.createElement("p"); p.className = "text-danger"; p.textContent = error.message; list.appendChild(p); }
+}
+
+$("loginTab").addEventListener("click", () => setAuthTab("login"));
+$("registerTab").addEventListener("click", () => setAuthTab("register"));
+
+$("loginForm").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const userId = document.getElementById("userId").value.trim();
-  const ttl = Number(document.getElementById("ttlSeconds").value);
   try {
-    const data = await request("/sessions", {
+    const data = await request("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ user_id: userId, ttl_seconds: ttl }),
+      body: JSON.stringify({ email: $("loginEmail").value.trim(), password: $("loginPassword").value }),
     });
-    document.getElementById("sessionIdCheck").value = data.session_id;
-    showAlert(`Session created. ID: ${data.session_id}`, "success");
-    await loadSessions();
-    await checkSession(data.session_id);
-  } catch (error) {
-    showAlert(error.message, "danger");
-  }
+    showDashboard(data.user); showAlert("Welcome back.", "success");
+  } catch (error) { showAlert(error.message, "danger"); }
 });
 
-document.getElementById("checkSessionForm").addEventListener("submit", async (event) => {
+$("registerForm").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const sessionId = document.getElementById("sessionIdCheck").value.trim();
-  if (sessionId) await checkSession(sessionId);
+  try {
+    const data = await request("/auth/register", {
+      method: "POST",
+      body: JSON.stringify({
+        name: $("registerName").value.trim(),
+        email: $("registerEmail").value.trim(),
+        password: $("registerPassword").value,
+      }),
+    });
+    showAlert(data.message, "success"); setAuthTab("login");
+    $("loginEmail").value = $("registerEmail").value.trim();
+    $("registerForm").reset();
+  } catch (error) { showAlert(error.message, "danger"); }
 });
 
-document.getElementById("refreshListBtn").addEventListener("click", loadSessions);
+$("logoutBtn").addEventListener("click", async () => {
+  try { await request("/auth/logout", { method: "POST" }); }
+  catch (error) { showAlert(error.message, "warning"); }
+  showLogin(); setAuthTab("login");
+});
+$("refreshSessionsBtn").addEventListener("click", loadSessions);
+$("refreshAnnouncementsBtn").addEventListener("click", loadAnnouncements);
 
-checkHealth();
-loadSessions();
+$("announcementForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await request("/announcements", {
+      method: "POST",
+      body: JSON.stringify({
+        title: $("announcementTitle").value.trim(),
+        content: $("announcementContent").value.trim(),
+        audience: $("announcementAudience").value,
+      }),
+    });
+    $("announcementForm").reset();
+    showAlert("Announcement published.", "success");
+    loadAnnouncements();
+  } catch (error) { showAlert(error.message, "danger"); }
+});
+
+(async function init() {
+  try {
+    const data = await request("/auth/me");
+    showDashboard(data.user);
+  } catch {
+    showLogin();
+    checkHealth();
+  }
+})();
+
+async function checkHealth() {
+  try { await request("/health"); }
+  catch { showAlert("Database connection is not ready. Check MongoDB and Redis.", "warning"); }
+}

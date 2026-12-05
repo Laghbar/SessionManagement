@@ -20,3 +20,26 @@ body { background: #f4f6fb; min-height: 100vh; color: #182230; }
 .admin-nav .nav-link.active { background: #172b4d; color: #fff; }
 #adminLogsPanel .table td { vertical-align: middle; }
 #logsTable td { max-width: 280px; overflow-wrap: anywhere; }
+
+
+.language-toggle {
+  width: 36px;
+  height: 36px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid rgba(255,255,255,.55);
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .02em;
+  cursor: pointer;
+  transition: background-color .2s ease, transform .2s ease;
+}
+.language-toggle:hover, .language-toggle:focus-visible {
+  background: rgba(255,255,255,.16);
+  color: #fff;
+  transform: translateY(-1px);
+  outline: none;
+}

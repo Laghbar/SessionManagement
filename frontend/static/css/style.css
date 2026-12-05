@@ -1,0 +1,27 @@
+body {
+  background: #f5f7fb;
+  min-height: 100vh;
+}
+
+.card {
+  border: 0;
+  border-radius: 14px;
+}
+
+.result-box {
+  padding: 12px;
+  border-radius: 8px;
+  background: #f1f3f5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+}
+
+.session-id {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-block;
+  vertical-align: bottom;
+}

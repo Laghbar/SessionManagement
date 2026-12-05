@@ -18,7 +18,7 @@ from pydantic import BaseModel, EmailStr, Field
 from pwdlib import PasswordHash
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
-from .mongo_client import announcements_collection, mongo_client, sessions_collection, users_collection
+from .mongo_client import announcements_collection, audit_logs_collection, mongo_client, sessions_collection, users_collection
 from .redis_client import redis_client
 
 load_dotenv()
@@ -82,6 +82,21 @@ def serialize_user(user: dict) -> dict:
         "role": user["role"],
         "created_at": user["created_at"].isoformat(),
     }
+
+
+def write_audit_log(actor: dict | None, action: str, target_type: str, target_id: str | None = None, details: dict | None = None):
+    """Store a minimal audit event; never store passwords, cookies, or session tokens."""
+    audit_logs_collection.insert_one({
+        "actor_id": str(actor["_id"]) if actor else None,
+        "actor_name": actor.get("name") if actor else "System",
+        "actor_email": actor.get("email") if actor else None,
+        "actor_role": actor.get("role") if actor else "system",
+        "action": action,
+        "target_type": target_type,
+        "target_id": target_id,
+        "details": details or {},
+        "created_at": now_utc(),
+    })
 
 
 def revoke_user_sessions(user_id: str):
@@ -152,6 +167,7 @@ def startup():
     users_collection.create_index("email", unique=True)
     sessions_collection.create_index("session_id", unique=True)
     announcements_collection.create_index("created_at")
+    audit_logs_collection.create_index("created_at")
     email = os.getenv("BOOTSTRAP_ADMIN_EMAIL", "").strip().lower()
     password = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "")
     if email and password and not users_collection.find_one({"role": "admin"}):
@@ -195,6 +211,7 @@ def register(payload: RegisterInput):
     except DuplicateKeyError as exc:
         raise HTTPException(status_code=409, detail="This email is already registered.") from exc
     user = users_collection.find_one({"_id": result.inserted_id})
+    write_audit_log(user, "account_registered", "user", str(user["_id"]))
     return {"message": "Student account created. Please log in.", "user": serialize_user(user)}
 
 
@@ -208,6 +225,7 @@ def login(payload: LoginInput, response: Response):
         raise HTTPException(status_code=403, detail="This account is disabled.")
     try:
         issue_session(user, response)
+        write_audit_log(user, "login_success", "user", str(user["_id"]))
     except (redis.RedisError, PyMongoError) as exc:
         raise HTTPException(status_code=503, detail="Could not create session.") from exc
     return {"message": "Login successful.", "user": serialize_user(user), "expires_in": SESSION_TTL}
@@ -218,6 +236,14 @@ def logout(request: Request, response: Response):
     token = request.cookies.get("session_token")
     if token:
         token_hash = digest_token(token)
+        session_record = sessions_collection.find_one({"token_hash": token_hash})
+        if session_record:
+            write_audit_log({
+                "_id": session_record.get("user_id"),
+                "name": session_record.get("user_name"),
+                "email": session_record.get("user_email"),
+                "role": session_record.get("role"),
+            }, "logout", "session", session_record.get("session_id"))
         redis_client.delete(session_key(token_hash))
         sessions_collection.update_one(
             {"token_hash": token_hash},
@@ -256,7 +282,38 @@ def admin_revoke_session(session_id: str, user: dict = Depends(allow_roles("admi
         {"_id": item["_id"]},
         {"$set": {"revoked": True, "revoked_at": now_utc()}},
     )
+    write_audit_log(user, "session_revoked", "session", session_id, {"target_email": item.get("user_email")})
     return {"message": "Session revoked."}
+
+
+@app.get("/api/admin/logs")
+def admin_logs(
+    limit: int = 100,
+    skip: int = 0,
+    user: dict = Depends(allow_roles("admin")),
+):
+    """Return recent account and administrative activity; excludes credentials and tokens."""
+    limit = max(1, min(limit, 200))
+    skip = max(0, skip)
+    logs = []
+    cursor = audit_logs_collection.find(
+        {},
+        {"actor_id": 1, "actor_name": 1, "actor_email": 1, "actor_role": 1,
+         "action": 1, "target_type": 1, "target_id": 1, "details": 1, "created_at": 1},
+    ).sort("created_at", -1).skip(skip).limit(limit)
+    for item in cursor:
+        logs.append({
+            "id": str(item["_id"]),
+            "actor_name": item.get("actor_name", "Unknown"),
+            "actor_email": item.get("actor_email"),
+            "actor_role": item.get("actor_role"),
+            "action": item.get("action"),
+            "target_type": item.get("target_type"),
+            "target_id": item.get("target_id"),
+            "details": item.get("details", {}),
+            "created_at": item["created_at"].isoformat(),
+        })
+    return {"logs": logs, "count": len(logs), "limit": limit, "skip": skip}
 
 
 @app.get("/api/admin/users")
@@ -277,6 +334,7 @@ def update_user_role(user_id: str, payload: RoleUpdate, user: dict = Depends(all
     if target_id == user["_id"] and payload.role != "admin":
         raise HTTPException(status_code=400, detail="You cannot remove your own admin role.")
     users_collection.update_one({"_id": target_id}, {"$set": {"role": payload.role}})
+    write_audit_log(user, "user_role_changed", "user", user_id, {"target_email": target.get("email"), "new_role": payload.role})
     revoke_user_sessions(user_id)
     return {"message": "Role updated. User must log in again."}
 
@@ -293,6 +351,7 @@ def update_user_status(user_id: str, disabled: bool, user: dict = Depends(allow_
     if target_id == user["_id"]:
         raise HTTPException(status_code=400, detail="You cannot disable your own account.")
     users_collection.update_one({"_id": target_id}, {"$set": {"disabled": disabled}})
+    write_audit_log(user, "user_status_changed", "user", user_id, {"target_email": target.get("email"), "disabled": disabled})
     if disabled:
         revoke_user_sessions(user_id)
     return {"message": "User status updated."}
@@ -319,6 +378,7 @@ def create_announcement(payload: AnnouncementInput, user: dict = Depends(allow_r
         "author": user["name"], "author_id": str(user["_id"]),
         "created_at": now, "updated_at": now,
     })
+    write_audit_log(user, "announcement_created", "announcement", str(result.inserted_id), {"title": payload.title})
     return {"message": "Announcement published.", "id": str(result.inserted_id)}
 
 
@@ -334,6 +394,7 @@ def edit_announcement(announcement_id: str, payload: AnnouncementInput, user: di
     )
     if not result.matched_count:
         raise HTTPException(status_code=404, detail="Announcement not found.")
+    write_audit_log(user, "announcement_updated", "announcement", announcement_id, {"title": payload.title})
     return {"message": "Announcement updated."}
 
 
@@ -346,4 +407,5 @@ def delete_announcement(announcement_id: str, user: dict = Depends(allow_roles("
     result = announcements_collection.delete_one({"_id": item_id})
     if not result.deleted_count:
         raise HTTPException(status_code=404, detail="Announcement not found.")
+    write_audit_log(user, "announcement_deleted", "announcement", announcement_id)
     return {"message": "Announcement deleted."}

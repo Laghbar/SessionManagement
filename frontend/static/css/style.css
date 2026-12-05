@@ -1,27 +1,14 @@
-body {
-  background: #f5f7fb;
-  min-height: 100vh;
-}
-
-.card {
-  border: 0;
-  border-radius: 14px;
-}
-
-.result-box {
-  padding: 12px;
-  border-radius: 8px;
-  background: #f1f3f5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 0.85rem;
-}
-
-.session-id {
-  max-width: 190px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: inline-block;
-  vertical-align: bottom;
-}
+body { background: #f4f6fb; min-height: 100vh; color: #182230; }
+.card { border: 0; border-radius: 16px; }
+.auth-wrap { max-width: 470px; padding-top: 2rem; }
+.portal-mark { display: inline-grid; place-items: center; width: 58px; height: 58px; border-radius: 18px; background: #172b4d; color: white; font-weight: 800; letter-spacing: .04em; }
+.eyebrow { color: #64748b; font-size: .72rem; letter-spacing: .16em; font-weight: 700; }
+.table { font-size: .9rem; }
+.table th { color: #64748b; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+.audience-select { max-width: 220px; }
+.announcement-list { display: grid; gap: 0; }
+.announcement-item { padding: 1.25rem 0; border-bottom: 1px solid #e8edf3; }
+.announcement-item:first-child { padding-top: .25rem; }
+.announcement-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.announcement-content { white-space: pre-wrap; overflow-wrap: anywhere; color: #344054; }
+@media (max-width: 575px) { .auth-wrap { padding-top: .5rem; } .card-body { padding: 1.25rem !important; } .audience-select { max-width: 100%; } }

@@ -99,7 +99,11 @@ python create_admin.py
 
 Enter the administrator name, email, and a strong password when prompted. The password is entered privately and stored in MongoDB as an Argon2 hash. The script creates the admin if the email is new, or resets the password for an existing admin with that email. It will not promote an existing student or Scolarité account.
 
-## 3. Authentication and session design
+## 3. Admin dashboard and activity logs
+
+The Admin dashboard has separate sections for session management, Scolarité publications, and user activity logs. The activity log records successful logins/logouts, student registration, account role/status changes, session revocations, and announcement creation/updates/deletions. It intentionally excludes passwords, password hashes, cookies, and session tokens. Logs begin accumulating after this feature is deployed; existing historical actions are not reconstructed.
+
+## 4. Authentication and session design
 
 - Passwords are hashed using Argon2.
 - Login generates a cryptographically random opaque token.
@@ -120,6 +124,7 @@ Enter the administrator name, email, and a strong password when prompted. The pa
 | GET | `/api/admin/sessions` | Admin |
 | DELETE | `/api/admin/sessions/{session_id}` | Admin |
 | GET | `/api/admin/users` | Admin |
+| GET | `/api/admin/logs?limit=100&skip=0` | Admin |
 | PATCH | `/api/admin/users/{user_id}/role` | Admin |
 | PATCH | `/api/admin/users/{user_id}/status?disabled=true` | Admin |
 | GET | `/api/announcements` | Authenticated |

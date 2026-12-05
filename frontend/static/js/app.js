@@ -335,3 +335,120 @@ async function checkHealth() {
   try { await request("/health"); }
   catch { showAlert("Database connection is not ready. Check MongoDB and Redis.", "warning"); }
 }
+
+
+const translations = {
+  "University Portal": "Portail universitaire",
+  "Welcome to your university portal": "Bienvenue sur votre portail universitaire",
+  "Sign in to access your university information.": "Connectez-vous pour accéder aux informations de votre université.",
+  "Login": "Connexion",
+  "Student registration": "Inscription étudiant",
+  "Email": "E-mail",
+  "Password": "Mot de passe",
+  "Sign in": "Se connecter",
+  "Full name": "Nom complet",
+  "University email": "E-mail universitaire",
+  "At least 10 characters. New registrations receive the Student role.": "Au moins 10 caractères. Les nouveaux comptes reçoivent le rôle Étudiant.",
+  "Create student account": "Créer un compte étudiant",
+  "UNIVERSITY SPACE": "ESPACE UNIVERSITAIRE",
+  "Dashboard": "Tableau de bord",
+  "Session management": "Gestion des sessions",
+  "Scolarité publications": "Publications de la scolarité",
+  "User activity logs": "Journal d'activité",
+  "Active sessions": "Sessions actives",
+  "Review signed-in users and revoke a session immediately.": "Consultez les utilisateurs connectés et révoquez immédiatement une session.",
+  "Refresh": "Actualiser",
+  "User": "Utilisateur",
+  "Role": "Rôle",
+  "Session": "Session",
+  "Created": "Créée le",
+  "Expires in": "Expire dans",
+  "No active sessions.": "Aucune session active.",
+  "Expired": "Expirée",
+  "Revoke": "Révoquer",
+  "User activity logs": "Journal d'activité des utilisateurs",
+  "Recent sign-ins, account changes, session actions and publication activity.": "Connexions récentes, modifications de comptes, actions sur les sessions et publications.",
+  "Refresh logs": "Actualiser le journal",
+  "Date": "Date",
+  "Actor": "Auteur",
+  "Action": "Action",
+  "Target": "Cible",
+  "Details": "Détails",
+  "No activity has been recorded yet.": "Aucune activité enregistrée pour le moment.",
+  "User management": "Gestion des utilisateurs",
+  "Assign the Scolarité role or disable an account.": "Attribuez le rôle Scolarité ou désactivez un compte.",
+  "Name": "Nom",
+  "Current role": "Rôle actuel",
+  "Change role": "Modifier le rôle",
+  "Account": "Compte",
+  "Disable account": "Désactiver le compte",
+  "Publish a university announcement": "Publier une annonce universitaire",
+  "Title": "Titre",
+  "Message": "Message",
+  "Students": "Étudiants",
+  "All portal users": "Tous les utilisateurs du portail",
+  "Publish announcement": "Publier l'annonce",
+  "University announcements": "Annonces universitaires",
+  "Latest news and information from your university.": "Actualités et informations récentes de votre université.",
+  "Loading announcements…": "Chargement des annonces…",
+  "No announcements have been published yet.": "Aucune annonce n'a encore été publiée.",
+  "All users": "Tous les utilisateurs",
+  "Edit": "Modifier",
+  "Delete": "Supprimer",
+  "Log out": "Déconnexion",
+  "student": "étudiant",
+  "scolarite": "scolarité",
+  "admin": "administrateur",
+  "Expired": "Expirée"
+};
+
+function translateText(value) {
+  const text = value.trim();
+  if (!text) return value;
+  if (translations[text]) return value.replace(text, translations[text]);
+  let match = text.match(/^Hello, (.+)$/);
+  if (match) return value.replace(text, `Bonjour, ${match[1]}`);
+  match = text.match(/^(.+) active session\(s\)$/);
+  if (match) return value.replace(text, `${match[1]} session(s) active(s)`);
+  match = text.match(/^Showing (\d+) recent event\(s\)\.$/);
+  if (match) return value.replace(text, `Affichage de ${match[1]} événement(s) récent(s).`);
+  match = text.match(/^(\d+)m (\d+)s$/);
+  if (match) return value.replace(text, `${match[1]} min ${match[2]} s`);
+  return value;
+}
+
+function applyLanguage(language) {
+  const french = language === "fr";
+  document.documentElement.lang = french ? "fr" : "en";
+  document.documentElement.dir = "ltr";
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    if (french) {
+      if (!node.__englishText) node.__englishText = node.nodeValue;
+      node.nodeValue = translateText(node.__englishText);
+    } else if (node.__englishText) {
+      node.nodeValue = node.__englishText;
+    }
+  }
+  const toggle = $("languageToggle");
+  if (toggle) {
+    toggle.textContent = french ? "EN" : "FR";
+    toggle.title = french ? "English" : "Français";
+    toggle.setAttribute("aria-label", french ? "Switch language to English" : "Passer en français");
+  }
+  document.title = french ? "Portail universitaire" : "University Portal";
+  window.currentLanguage = language;
+}
+
+const languageObserver = new MutationObserver(() => {
+  if (window.currentLanguage === "fr") applyLanguage("fr");
+});
+languageObserver.observe(document.body, { childList: true, subtree: true });
+
+
+$("languageToggle").addEventListener("click", () => {
+  const nextLanguage = window.currentLanguage === "fr" ? "en" : "fr";
+  applyLanguage(nextLanguage);
+});
+applyLanguage("en");

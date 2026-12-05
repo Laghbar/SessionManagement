@@ -433,7 +433,8 @@ function applyLanguage(language) {
   }
   const toggle = $("languageToggle");
   if (toggle) {
-    toggle.textContent = french ? "EN" : "FR";
+    if (toggle.firstChild) toggle.firstChild.nodeValue = french ? "EN" : "FR";
+    else toggle.appendChild(document.createTextNode(french ? "EN" : "FR"));
     toggle.title = french ? "English" : "Français";
     toggle.setAttribute("aria-label", french ? "Switch language to English" : "Passer en français");
   }

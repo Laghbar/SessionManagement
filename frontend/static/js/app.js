@@ -148,6 +148,7 @@ function showAdminView(view) {
     logs: $("adminLogsPanel"),
   };
   Object.entries(views).forEach(([key, panel]) => panel.classList.toggle("d-none", key !== view));
+  $("adminUsersPanel").classList.toggle("d-none", view !== "logs");
   document.querySelectorAll("[data-admin-view]").forEach((button) => {
     const active = button.dataset.adminView === view;
     button.classList.toggle("active", active);

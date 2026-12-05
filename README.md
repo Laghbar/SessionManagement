@@ -87,6 +87,18 @@ uvicorn app.main:app --reload
 
 Open http://127.0.0.1:8000. API documentation: http://127.0.0.1:8000/docs.
 
+## 3. Create or reset the administrator account
+
+From PowerShell, run:
+
+```powershell
+cd backend
+..venv\Scripts\Activate.ps1
+python create_admin.py
+```
+
+Enter the administrator name, email, and a strong password when prompted. The password is entered privately and stored in MongoDB as an Argon2 hash. The script creates the admin if the email is new, or resets the password for an existing admin with that email. It will not promote an existing student or Scolarité account.
+
 ## 3. Authentication and session design
 
 - Passwords are hashed using Argon2.

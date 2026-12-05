@@ -54,13 +54,17 @@ function showDashboard(user) {
 
   const admin = user.role === "admin";
   const publisher = admin || user.role === "scolarite";
+  $("adminNav").classList.toggle("d-none", !admin);
   $("adminSessionsPanel").classList.toggle("d-none", !admin);
-  $("adminUsersPanel").classList.toggle("d-none", !admin);
+  $("adminLogsPanel").classList.add("d-none");
+  $("adminUsersPanel").classList.add("d-none");
+  $("adminAnnouncementsPanel").classList.toggle("d-none", admin);
   $("announcementComposer").classList.toggle("d-none", !publisher);
   loadAnnouncements();
   if (admin) {
     loadSessions();
     loadUsers();
+    loadLogs();
   }
 }
 
@@ -104,6 +108,54 @@ async function loadSessions() {
     });
     $("sessionsCount").textContent = `${data.count} active session(s)`;
   } catch (error) { body.appendChild(makeCell(error.message, "text-danger")); }
+}
+
+async function loadLogs() {
+  const body = $("logsTable");
+  body.replaceChildren();
+  try {
+    const data = await request("/admin/logs?limit=100");
+    if (!data.logs.length) {
+      const row = document.createElement("tr");
+      const cell = makeCell("No activity has been recorded yet.", "text-center text-secondary py-4");
+      cell.colSpan = 6; row.appendChild(cell); body.appendChild(row);
+    }
+    data.logs.forEach((entry) => {
+      const row = document.createElement("tr");
+      row.append(makeCell(new Date(entry.created_at).toLocaleString()));
+      row.append(makeCell(entry.actor_email ? `${entry.actor_name} · ${entry.actor_email}` : entry.actor_name || "System"));
+      row.append(makeCell(entry.actor_role || "—"));
+      row.append(makeCell(entry.action.replaceAll("_", " ")));
+      row.append(makeCell(entry.target_type ? `${entry.target_type}: ${entry.target_id || "—"}` : "—"));
+      const details = entry.details && Object.keys(entry.details).length
+        ? Object.entries(entry.details).map(([key, value]) => `${key}: ${String(value)}`).join(" · ")
+        : "—";
+      row.append(makeCell(details));
+      body.appendChild(row);
+    });
+    $("logsCount").textContent = `Showing ${data.count} recent event(s).`;
+  } catch (error) {
+    const row = document.createElement("tr");
+    const cell = makeCell(error.message, "text-danger");
+    cell.colSpan = 6; row.appendChild(cell); body.appendChild(row);
+  }
+}
+
+function showAdminView(view) {
+  const views = {
+    sessions: $("adminSessionsPanel"),
+    announcements: $("adminAnnouncementsPanel"),
+    logs: $("adminLogsPanel"),
+  };
+  Object.entries(views).forEach(([key, panel]) => panel.classList.toggle("d-none", key !== view));
+  document.querySelectorAll("[data-admin-view]").forEach((button) => {
+    const active = button.dataset.adminView === view;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-current", active ? "page" : "false");
+  });
+  if (view === "sessions") loadSessions();
+  if (view === "announcements") loadAnnouncements();
+  if (view === "logs") { loadLogs(); loadUsers(); }
 }
 
 async function revokeSession(id) {
@@ -175,14 +227,33 @@ async function loadAnnouncements() {
       const meta = document.createElement("div"); meta.className = "small text-secondary"; meta.textContent = `Published by ${item.author} · ${item.audience === "all" ? "All users" : "Students"}`;
       article.append(heading, content, meta);
       if (currentUser && ["admin", "scolarite"].includes(currentUser.role)) {
-        const actions = document.createElement("div"); actions.className = "mt-3";
+        const actions = document.createElement("div"); actions.className = "d-flex gap-2 mt-3";
+        const edit = document.createElement("button"); edit.className = "btn btn-sm btn-outline-primary";
+        edit.textContent = "Edit"; edit.addEventListener("click", async () => {
+          const titleValue = prompt("Edit announcement title:", item.title);
+          if (titleValue === null) return;
+          const contentValue = prompt("Edit announcement message:", item.content);
+          if (contentValue === null) return;
+          const audienceValue = prompt("Audience: enter 'students' or 'all'.", item.audience);
+          if (audienceValue === null) return;
+          if (!["students", "all"].includes(audienceValue.trim())) {
+            showAlert("Audience must be 'students' or 'all'.", "warning"); return;
+          }
+          try {
+            await request(`/announcements/${encodeURIComponent(item.id)}`, {
+              method: "PUT",
+              body: JSON.stringify({ title: titleValue.trim(), content: contentValue.trim(), audience: audienceValue.trim() }),
+            });
+            showAlert("Announcement updated.", "success"); loadAnnouncements();
+          } catch (error) { showAlert(error.message, "danger"); }
+        });
         const del = document.createElement("button"); del.className = "btn btn-sm btn-outline-danger";
         del.textContent = "Delete"; del.addEventListener("click", async () => {
           if (!confirm("Delete this announcement?")) return;
-          try { await request(`/announcements/${encodeURIComponent(item.id)}`, { method: "DELETE" }); loadAnnouncements(); }
+          try { await request(`/announcements/${encodeURIComponent(item.id)}`, { method: "DELETE" }); showAlert("Announcement deleted.", "success"); loadAnnouncements(); }
           catch (error) { showAlert(error.message, "danger"); }
         });
-        actions.appendChild(del); article.appendChild(actions);
+        actions.append(edit, del); article.appendChild(actions);
       }
       list.appendChild(article);
     });
@@ -227,6 +298,10 @@ $("logoutBtn").addEventListener("click", async () => {
 });
 $("refreshSessionsBtn").addEventListener("click", loadSessions);
 $("refreshAnnouncementsBtn").addEventListener("click", loadAnnouncements);
+$("refreshLogsBtn").addEventListener("click", loadLogs);
+document.querySelectorAll("[data-admin-view]").forEach((button) => {
+  button.addEventListener("click", () => showAdminView(button.dataset.adminView));
+});
 
 $("announcementForm").addEventListener("submit", async (event) => {
   event.preventDefault();

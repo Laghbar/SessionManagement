@@ -3,91 +3,103 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Session Management | Redis</title>
+  <title>University Portal</title>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="/static/css/style.css" rel="stylesheet">
 </head>
 <body>
-  <nav class="navbar navbar-dark bg-dark">
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
     <div class="container">
-      <a class="navbar-brand fw-semibold" href="/">Session Management</a>
-      <span id="connectionStatus" class="badge text-bg-secondary">Checking Redis...</span>
+      <a class="navbar-brand fw-semibold" href="/">University Portal</a>
+      <div class="d-flex align-items-center gap-3">
+        <span id="currentUserLabel" class="text-light small"></span>
+        <button id="logoutBtn" class="btn btn-sm btn-outline-light d-none" type="button">Log out</button>
+      </div>
     </div>
   </nav>
 
-  <main class="container py-5">
-    <div class="mb-4">
-      <h1 class="h2 fw-bold">Session dashboard</h1>
-      <p class="text-secondary mb-0">Create and manage sessions stored in Redis.</p>
-    </div>
-
+  <main class="container py-4 py-lg-5">
     <div id="alertArea" aria-live="polite"></div>
 
-    <div class="row g-4">
-      <div class="col-lg-4">
-        <section class="card shadow-sm">
-          <div class="card-body p-4">
-            <h2 class="h5 mb-3">Create a session</h2>
-            <form id="createSessionForm">
-              <div class="mb-3">
-                <label for="userId" class="form-label">User ID</label>
-                <input id="userId" class="form-control" maxlength="100" required placeholder="e.g. user-001">
-              </div>
-              <div class="mb-3">
-                <label for="ttlSeconds" class="form-label">Expiration (seconds)</label>
-                <input id="ttlSeconds" type="number" class="form-control" min="5" max="86400" value="300" required>
-                <div class="form-text">Choose between 5 and 86400 seconds.</div>
-              </div>
-              <button class="btn btn-primary w-100" type="submit">Create session</button>
-            </form>
-          </div>
-        </section>
+    <section id="authView" class="auth-wrap mx-auto">
+      <div class="text-center mb-4">
+        <span class="portal-mark">UP</span>
+        <h1 class="h3 fw-bold mt-3">Welcome to your university portal</h1>
+        <p class="text-secondary">Sign in to access your university information.</p>
+      </div>
+      <div class="card shadow-sm">
+        <div class="card-body p-4">
+          <ul class="nav nav-pills nav-fill mb-4" role="tablist">
+            <li class="nav-item"><button class="nav-link active" id="loginTab" type="button">Login</button></li>
+            <li class="nav-item"><button class="nav-link" id="registerTab" type="button">Student registration</button></li>
+          </ul>
+          <form id="loginForm">
+            <div class="mb-3"><label class="form-label" for="loginEmail">Email</label><input id="loginEmail" class="form-control" type="email" autocomplete="username" required></div>
+            <div class="mb-3"><label class="form-label" for="loginPassword">Password</label><input id="loginPassword" class="form-control" type="password" autocomplete="current-password" required></div>
+            <button class="btn btn-primary w-100" type="submit">Sign in</button>
+          </form>
+          <form id="registerForm" class="d-none">
+            <div class="mb-3"><label class="form-label" for="registerName">Full name</label><input id="registerName" class="form-control" minlength="2" maxlength="100" required></div>
+            <div class="mb-3"><label class="form-label" for="registerEmail">University email</label><input id="registerEmail" class="form-control" type="email" required></div>
+            <div class="mb-3"><label class="form-label" for="registerPassword">Password</label><input id="registerPassword" class="form-control" type="password" minlength="10" autocomplete="new-password" required><div class="form-text">At least 10 characters. New registrations receive the Student role.</div></div>
+            <button class="btn btn-primary w-100" type="submit">Create student account</button>
+          </form>
+        </div>
+      </div>
+    </section>
 
-        <section class="card shadow-sm mt-4">
-          <div class="card-body p-4">
-            <h2 class="h5 mb-3">Check a session</h2>
-            <form id="checkSessionForm">
-              <label for="sessionIdCheck" class="form-label">Session ID</label>
-              <input id="sessionIdCheck" class="form-control mb-3" required placeholder="Paste a session UUID">
-              <button class="btn btn-outline-primary w-100" type="submit">Check session</button>
-            </form>
-            <pre id="checkResult" class="result-box mt-3 mb-0 d-none"></pre>
-          </div>
-        </section>
+    <section id="dashboardView" class="d-none">
+      <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-4">
+        <div><p class="eyebrow mb-1">UNIVERSITY SPACE</p><h1 id="dashboardTitle" class="h2 fw-bold mb-1">Dashboard</h1><p id="dashboardSubtitle" class="text-secondary mb-0"></p></div>
+        <span id="roleBadge" class="badge rounded-pill text-bg-primary px-3 py-2"></span>
       </div>
 
-      <div class="col-lg-8">
-        <section class="card shadow-sm">
-          <div class="card-body p-4">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-              <div>
-                <h2 class="h5 mb-1">Active sessions</h2>
-                <p class="text-secondary small mb-0">Sessions are automatically removed when their Redis TTL expires.</p>
-              </div>
-              <button id="refreshListBtn" class="btn btn-outline-secondary btn-sm" type="button">Refresh list</button>
-            </div>
-            <div class="table-responsive">
-              <table class="table align-middle">
-                <thead>
-                  <tr>
-                    <th>User</th>
-                    <th>Session ID</th>
-                    <th>TTL</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody id="sessionsTable">
-                  <tr><td colspan="4" class="text-center text-secondary py-4">Loading sessions...</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="small text-secondary" id="sessionCount">0 sessions</div>
+      <section id="adminSessionsPanel" class="card shadow-sm mb-4 d-none">
+        <div class="card-body p-4">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div><h2 class="h5 mb-1">Active sessions</h2><p class="small text-secondary mb-0">Review signed-in users and revoke a session immediately.</p></div>
+            <button id="refreshSessionsBtn" class="btn btn-outline-secondary btn-sm" type="button">Refresh</button>
           </div>
-        </section>
-      </div>
-    </div>
+          <div class="table-responsive"><table class="table align-middle">
+            <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Session</th><th>Created</th><th>Expires in</th><th></th></tr></thead>
+            <tbody id="sessionsTable"><tr><td colspan="7" class="text-center text-secondary">Loading…</td></tr></tbody>
+          </table></div>
+          <p id="sessionsCount" class="small text-secondary mb-0"></p>
+        </div>
+      </section>
+
+      <section id="adminUsersPanel" class="card shadow-sm mb-4 d-none">
+        <div class="card-body p-4">
+          <div class="mb-3"><h2 class="h5 mb-1">User management</h2><p class="small text-secondary mb-0">Assign the Scolarité role or disable an account.</p></div>
+          <div class="table-responsive"><table class="table align-middle">
+            <thead><tr><th>Name</th><th>Email</th><th>Current role</th><th>Change role</th><th>Account</th></tr></thead>
+            <tbody id="usersTable"><tr><td colspan="5" class="text-center text-secondary">Loading…</td></tr></tbody>
+          </table></div>
+        </div>
+      </section>
+
+      <section id="announcementComposer" class="card shadow-sm mb-4 d-none">
+        <div class="card-body p-4">
+          <h2 class="h5 mb-3">Publish a university announcement</h2>
+          <form id="announcementForm">
+            <div class="mb-3"><label class="form-label" for="announcementTitle">Title</label><input id="announcementTitle" class="form-control" minlength="3" maxlength="180" required></div>
+            <div class="mb-3"><label class="form-label" for="announcementContent">Message</label><textarea id="announcementContent" class="form-control" rows="4" minlength="3" maxlength="10000" required></textarea></div>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <select id="announcementAudience" class="form-select audience-select"><option value="students">Students</option><option value="all">All portal users</option></select>
+              <button class="btn btn-primary" type="submit">Publish announcement</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section class="card shadow-sm">
+        <div class="card-body p-4">
+          <div class="d-flex justify-content-between align-items-center mb-3"><div><h2 class="h5 mb-1">University announcements</h2><p class="small text-secondary mb-0">Latest news and information from your university.</p></div><button id="refreshAnnouncementsBtn" class="btn btn-outline-secondary btn-sm" type="button">Refresh</button></div>
+          <div id="announcementsList" class="announcement-list"><p class="text-secondary">Loading announcements…</p></div>
+        </div>
+      </section>
+    </section>
   </main>
-
   <script src="/static/js/app.js"></script>
 </body>
 </html>
